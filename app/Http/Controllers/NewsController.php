@@ -64,12 +64,15 @@ class NewsController extends Controller
         $validated = $request->validate([
             // 'program' => 'required',
             'title' => 'required|string|min:3',
-            'thumbnail' => 'required|image|mimes:jpg,jpeg,png|max:2048',
+            'thumbnail' => 'required_without:thumbnail_uploaded|nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'thumbnail_uploaded' => 'required_without:thumbnail|nullable|string',
             'status' => 'required|in:published,draft',
             'published_at' => 'required|date',
             'newsContent' => 'required',
             'foto_konten' => 'nullable|array',
             'foto_konten.*' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'foto_konten_uploaded' => 'nullable|array',
+            'foto_konten_uploaded.*' => 'nullable|string',
         ]);
 
         // 2. UPLOAD THUMBNAIL
@@ -86,11 +89,20 @@ class NewsController extends Controller
                 $filename,
                 'public'
             );
+        } elseif ($request->filled('thumbnail_uploaded')) {
+            $thumbnailPath = $this->moveUploadedTmpFile(
+                $request->input('thumbnail_uploaded'),
+                'news/thumbnail',
+                Str::slug($request->title) . '-' . time()
+            );
+        }
+
+        if (!$thumbnailPath) {
+            return back()->with('error', 'Thumbnail tidak valid atau gagal diupload. Silakan coba lagi.');
         }
 
         $content = $antiXss->xss_clean($request->newsContent);
         $content = $this->moveTmpImages($content);
-        $this->cleanupTempDirectory();
 
 
         $title = $antiXss->xss_clean($request->title);
@@ -109,29 +121,57 @@ class NewsController extends Controller
             'published_at' => $antiXss->xss_clean($request->published_at)
         ]);
 
-        $files = $request->file('foto_konten');
         $dataKonten = [];
-        if($files){
-            foreach ($files as $index => $file) {
+        $urutan = 0;
 
+        $files = $request->file('foto_konten');
+        if ($files) {
+            foreach ($files as $file) {
+                $urutan++;
                 $filename = Str::slug($request->title)
-                    . '-' . ($index + 1)
+                    . '-' . $urutan
                     . '-' . time()
                     . '.' . $file->getClientOriginalExtension();
-    
+
                 $path = $file->storeAs('news/content', $filename, 'public');
-    
+
                 $dataKonten[] = [
                     'news_id' => $news->id,
                     'file' => $path,
-                    'urutan' => $index + 1,
+                    'urutan' => $urutan,
                     'created_at' => now(),
                     'updated_at' => now(),
                 ];
             }
-    
+        }
+
+        $uploadedKonten = $request->input('foto_konten_uploaded', []);
+        if (is_array($uploadedKonten)) {
+            foreach ($uploadedKonten as $tmpPath) {
+                $urutan++;
+                $movedPath = $this->moveUploadedTmpFile(
+                    $tmpPath,
+                    'news/content',
+                    Str::slug($request->title) . '-' . $urutan . '-' . time()
+                );
+
+                if ($movedPath) {
+                    $dataKonten[] = [
+                        'news_id' => $news->id,
+                        'file' => $movedPath,
+                        'urutan' => $urutan,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ];
+                }
+            }
+        }
+
+        if (!empty($dataKonten)) {
             News_Contents::insert($dataKonten);
         }
+
+        $this->cleanupTempDirectory();
 
         // 4. REDIRECT
         return redirect()
@@ -198,11 +238,14 @@ class NewsController extends Controller
             // 'program' => 'required',
             'title' => 'required|string|min:3',
             'thumbnail' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'thumbnail_uploaded' => 'nullable|string',
             'status' => 'required|in:published,draft',
             'published_at' => 'required|date',
             'newsContent' => 'required',
             'foto_konten' => 'nullable|array',
             'foto_konten.*' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'foto_konten_uploaded' => 'nullable|array',
+            'foto_konten_uploaded.*' => 'nullable|string',
         ]);
 
         $news = News::findOrFail($id);
@@ -224,11 +267,21 @@ class NewsController extends Controller
                 $filename,
                 'public'
             );
+        } elseif ($request->filled('thumbnail_uploaded')) {
+            $movedThumb = $this->moveUploadedTmpFile(
+                $request->input('thumbnail_uploaded'),
+                'news/thumbnail',
+                Str::slug($request->title) . '-' . time()
+            );
+
+            if ($movedThumb) {
+                $this->deleteFileIfExists($news->thumbnail);
+                $thumbnailPath = $movedThumb;
+            }
         }
 
         $content = $antiXss->xss_clean($request->newsContent);
         $content = $this->moveTmpImages($content);
-        $this->cleanupTempDirectory();
 
         $title = $antiXss->xss_clean($request->title);
         $slug = $news->slug;
@@ -263,15 +316,14 @@ class NewsController extends Controller
         }
 
         // 3️⃣ TAMBAH konten baru (kalau ada)
+        $urutanTerakhir = $news->contents()->max('urutan') ?? 0;
+        $dataKonten = [];
+
         if ($request->hasFile('foto_konten')) {
-
-            $urutanTerakhir = $news->contents()->max('urutan') ?? 0;
-            $dataKonten = [];
-
-            foreach ($request->file('foto_konten') as $index => $file) {
-
+            foreach ($request->file('foto_konten') as $file) {
+                $urutanTerakhir++;
                 $filename = Str::slug($request->title)
-                    . '-' . ($urutanTerakhir + $index + 1)
+                    . '-' . $urutanTerakhir
                     . '-' . time()
                     . '.' . $file->getClientOriginalExtension();
 
@@ -280,14 +332,40 @@ class NewsController extends Controller
                 $dataKonten[] = [
                     'news_id' => $news->id,
                     'file' => $path,
-                    'urutan' => $urutanTerakhir + $index + 1,
+                    'urutan' => $urutanTerakhir,
                     'created_at' => now(),
                     'updated_at' => now(),
                 ];
             }
+        }
 
+        $uploadedKonten = $request->input('foto_konten_uploaded', []);
+        if (is_array($uploadedKonten)) {
+            foreach ($uploadedKonten as $tmpPath) {
+                $urutanTerakhir++;
+                $movedPath = $this->moveUploadedTmpFile(
+                    $tmpPath,
+                    'news/content',
+                    Str::slug($request->title) . '-' . $urutanTerakhir . '-' . time()
+                );
+
+                if ($movedPath) {
+                    $dataKonten[] = [
+                        'news_id' => $news->id,
+                        'file' => $movedPath,
+                        'urutan' => $urutanTerakhir,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ];
+                }
+            }
+        }
+
+        if (!empty($dataKonten)) {
             News_Contents::insert($dataKonten);
         }
+
+        $this->cleanupTempDirectory();
 
         return redirect()
             ->route('admin-berita.index')
@@ -295,6 +373,27 @@ class NewsController extends Controller
     }
 
     // Helper methods
+    private function moveUploadedTmpFile(?string $tmpPath, string $targetDir, string $baseName): ?string
+    {
+        if (!$tmpPath || !preg_match('/^tmp\/[a-zA-Z0-9._-]+$/', $tmpPath)) {
+            return null;
+        }
+
+        if (!Storage::disk('public')->exists($tmpPath)) {
+            return null;
+        }
+
+        $ext = strtolower(pathinfo($tmpPath, PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png'], true)) {
+            return null;
+        }
+
+        $targetPath = trim($targetDir, '/') . '/' . $baseName . '.' . $ext;
+        Storage::disk('public')->move($tmpPath, $targetPath);
+
+        return $targetPath;
+    }
+
     private function decodeEncodedContent(Request $request, string $targetField, string $encodedField): void
     {
         if ($request->filled($encodedField)) {

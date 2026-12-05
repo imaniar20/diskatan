@@ -250,6 +250,9 @@ Route::group(['middleware' => 'auth'], function () {
         ->middleware('web')
         ->name('admin.upload-image');
 
+    Route::post('/admin/upload-chunk', [ImageController::class, 'uploadChunk'])
+        ->name('admin.upload-chunk');
+
     Route::get('/download/{filename}', [ImageController::class, 'download'])
         ->where('filename', '.*')
         ->name('download.file');

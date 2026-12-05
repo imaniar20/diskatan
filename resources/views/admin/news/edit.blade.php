@@ -59,6 +59,7 @@
                                     </div>
                                     <input type="file" class="form-control dropify" name="thumbnail" id="thumbnail"
                                         data-default-file="{{ asset('/storage/' . $news->thumbnail) }}" accept="image/*">
+                                    <input type="hidden" name="thumbnail_uploaded" id="thumbnail_uploaded">
                                     <small class="text-danger" id="errThumbnail"></small>
                                     <small>Batas 2mb. Jenis yang diizinkan : .png, .jpg, .jpeg</small>
                                 </div>
@@ -293,9 +294,15 @@
                 return false;
             }
 
-            const editor = tinymce.get('newsContent');
-            const rawHtml = editor ? editor.getContent() : ($('#newsContent').val() || '');
-            $('#newsContent_encoded').val(window.encodeBase64Utf8(rawHtml));
+            e.preventDefault();
+            window.submitFormWithChunkedUploads(this, {
+                thumbnailInputSelector: '#thumbnail',
+                thumbnailHiddenSelector: '#thumbnail_uploaded',
+                multiFileSelector: 'input[name="foto_konten[]"]',
+                multiHiddenName: 'foto_konten_uploaded[]',
+                contentEditorId: 'newsContent',
+                contentHiddenSelector: '#newsContent_encoded'
+            });
         });
     </script>
     @endpush

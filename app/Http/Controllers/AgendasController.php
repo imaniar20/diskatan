@@ -62,7 +62,8 @@ class AgendasController extends Controller
         $validated = $request->validate([
             'program' => 'required',
             'title' => 'required|string|min:3',
-            'thumbnail' => 'required|image|mimes:jpg,jpeg,png|max:2048',
+            'thumbnail' => 'required_without:thumbnail_uploaded|nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'thumbnail_uploaded' => 'required_without:thumbnail|nullable|string',
             'location' => 'required|string|min:3',
             'published_at' => 'required|date',
             'agendaContent' => 'required',
@@ -82,6 +83,16 @@ class AgendasController extends Controller
                 $filename,
                 'public'
             );
+        } elseif ($request->filled('thumbnail_uploaded')) {
+            $thumbnailPath = $this->moveUploadedTmpFile(
+                $request->input('thumbnail_uploaded'),
+                'agendas/thumbnail',
+                Str::slug($request->title) . '-' . time()
+            );
+        }
+
+        if (!$thumbnailPath) {
+            return back()->with('error', 'Thumbnail tidak valid atau gagal diupload. Silakan coba lagi.');
         }
 
         $content = $antiXss->xss_clean($request->agendaContent);
@@ -168,6 +179,7 @@ class AgendasController extends Controller
             'program' => 'required',
             'title' => 'required|string|min:3',
             'thumbnail' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'thumbnail_uploaded' => 'nullable|string',
             'location' => 'required|string|min:3',
             'published_at' => 'required|date',
             'agendaContent' => 'required',
@@ -192,6 +204,17 @@ class AgendasController extends Controller
                 $filename,
                 'public'
             );
+        } elseif ($request->filled('thumbnail_uploaded')) {
+            $movedThumb = $this->moveUploadedTmpFile(
+                $request->input('thumbnail_uploaded'),
+                'agendas/thumbnail',
+                Str::slug($request->title) . '-' . time()
+            );
+
+            if ($movedThumb) {
+                $this->deleteFileIfExists($news->thumbnail);
+                $thumbnailPath = $movedThumb;
+            }
         }
 
         $content = $antiXss->xss_clean($request->agendaContent);
@@ -222,6 +245,27 @@ class AgendasController extends Controller
     }
 
     // Helper methods
+    private function moveUploadedTmpFile(?string $tmpPath, string $targetDir, string $baseName): ?string
+    {
+        if (!$tmpPath || !preg_match('/^tmp\/[a-zA-Z0-9._-]+$/', $tmpPath)) {
+            return null;
+        }
+
+        if (!Storage::disk('public')->exists($tmpPath)) {
+            return null;
+        }
+
+        $ext = strtolower(pathinfo($tmpPath, PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png'], true)) {
+            return null;
+        }
+
+        $targetPath = trim($targetDir, '/') . '/' . $baseName . '.' . $ext;
+        Storage::disk('public')->move($tmpPath, $targetPath);
+
+        return $targetPath;
+    }
+
     private function decodeEncodedContent(Request $request, string $targetField, string $encodedField): void
     {
         if ($request->filled($encodedField)) {

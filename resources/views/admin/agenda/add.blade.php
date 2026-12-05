@@ -41,6 +41,7 @@
                                     <label for="thumbnail" class="form-label">Thumbnail <span
                                             class="text-danger">*</span></label>
                                     <input type="file" class="form-control dropify" name="thumbnail" id="thumbnail" accept="image/*">
+                                    <input type="hidden" name="thumbnail_uploaded" id="thumbnail_uploaded">
                                     <small class="text-danger" id="errThumbnail"></small>
                                     <small>Batas 2mb. Jenis yang diizinkan : .png, .jpg, .jpeg</small>
                                 </div>
@@ -213,9 +214,13 @@
                 return false;
             }
 
-            const editor = tinymce.get('agendaContent');
-            const rawHtml = editor ? editor.getContent() : ($('#agendaContent').val() || '');
-            $('#agendaContent_encoded').val(window.encodeBase64Utf8(rawHtml));
+            e.preventDefault();
+            window.submitFormWithChunkedUploads(this, {
+                thumbnailInputSelector: '#thumbnail',
+                thumbnailHiddenSelector: '#thumbnail_uploaded',
+                contentEditorId: 'agendaContent',
+                contentHiddenSelector: '#agendaContent_encoded'
+            });
         });
     </script>
     @endpush
