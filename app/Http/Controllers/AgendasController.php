@@ -54,6 +54,8 @@ class AgendasController extends Controller
      */
     public function store(Request $request)
     {
+        $this->decodeEncodedContent($request, 'agendaContent', 'agendaContent_encoded');
+
         $antiXss = new AntiXSS();
 
         // 1. VALIDASI
@@ -83,31 +85,7 @@ class AgendasController extends Controller
         }
 
         $content = $antiXss->xss_clean($request->agendaContent);
-
-        preg_match_all('/<img[^>]+src="([^">]+)"/', $content, $matches);
-
-        if (!empty($matches[1])) {
-            foreach ($matches[1] as $src) {
-                // Handle path seperti: "../storage/tmp/news/news-1766318148-WZdnr.png"
-                if (strpos($src, '../storage/tmp/') !== false) {
-                    // Ekstrak filename
-                    $tmpPath = str_replace('../storage/', '', $src);
-                    // hasil: tmp/news/news-1766318148-WZdnr.png
-
-                    $agendaPath = str_replace('tmp', 'agendas/content', $tmpPath);
-                    // dd($agendaPath);
-                    if (Storage::disk('public')->exists($tmpPath)) {
-                        // Move file
-                        Storage::disk('public')->move($tmpPath, $agendaPath);
-
-                        // Update src - TANPA ../
-                        $agendaSrc = asset('storage/' . $agendaPath);
-                        $content = str_replace($src, $agendaSrc, $content);
-                    }
-                }
-            }
-        }
-
+        $content = $this->moveTmpImages($content);
         $this->cleanupTempDirectory();
 
         $title = $antiXss->xss_clean($request->title);
@@ -182,6 +160,8 @@ class AgendasController extends Controller
      */
     public function update(Request $request, $id)
     {
+        $this->decodeEncodedContent($request, 'agendaContent', 'agendaContent_encoded');
+
         $antiXss = new AntiXSS();
 
         $validated = $request->validate([
@@ -215,65 +195,7 @@ class AgendasController extends Controller
         }
 
         $content = $antiXss->xss_clean($request->agendaContent);
-
-        preg_match_all('/<img[^>]+src="([^">]+)"/', $content, $matches);
-
-        if (!empty($matches[1])) {
-            foreach ($matches[1] as $src) {
-                try {
-                    // Decode URL jika ada encoded characters
-                    $decodedSrc = urldecode($src);
-
-                    // Cek berbagai pattern path yang mungkin
-                    $patterns = [
-                        '/storage/tmp/',
-                        '../storage/tmp/',
-                        '../../storage/tmp/',
-                        'storage/tmp/',
-                        '/public/storage/tmp/'
-                    ];
-
-                    $isTmpImage = false;
-                    $relativePath = '';
-
-                    foreach ($patterns as $pattern) {
-                        if (strpos($decodedSrc, $pattern) !== false) {
-                            $isTmpImage = true;
-
-                            // Ekstrak path relatif dari berbagai format
-                            $relativePath = $this->extractRelativePath($decodedSrc, $pattern);
-                            break;
-                        }
-                    }
-
-                    if ($isTmpImage && $relativePath) {
-                        // Normalize path (hapus ../ yang berlebihan)
-                        $relativePath = $this->normalizePath($relativePath);
-
-                        // Pastikan masih dalam folder tmp
-                        if (Str::startsWith($relativePath, 'tmp/')) {
-                            // Path baru untuk agenda
-                            $newPath = str_replace('tmp/', 'agendas/content/', $relativePath);
-
-                            // Pindahkan file jika ada
-                            if (Storage::disk('public')->exists($relativePath)) {
-                                Storage::disk('public')->move($relativePath, $newPath);
-
-                                // URL baru
-                                $newUrl = asset('storage/' . $newPath);
-                                $content = str_replace($src, $newUrl, $content);
-                            }
-                        }
-                    }
-
-                } catch (\Exception $e) {
-                    \Log::error('Error moving tmp image: ' . $e->getMessage(), ['src' => $src]);
-                    continue;
-                }
-            }
-        }
-
-
+        $content = $this->moveTmpImages($content);
         $this->cleanupTempDirectory();
 
         $title = $antiXss->xss_clean($request->title);
@@ -300,6 +222,68 @@ class AgendasController extends Controller
     }
 
     // Helper methods
+    private function decodeEncodedContent(Request $request, string $targetField, string $encodedField): void
+    {
+        if ($request->filled($encodedField)) {
+            $decoded = base64_decode($request->input($encodedField), true);
+            if ($decoded !== false) {
+                $request->merge([$targetField => $decoded]);
+            }
+        }
+    }
+
+    private function moveTmpImages(string $content): string
+    {
+        preg_match_all('/<img[^>]+src="([^">]+)"/', $content, $matches);
+
+        if (!empty($matches[1])) {
+            foreach ($matches[1] as $src) {
+                try {
+                    $decodedSrc = urldecode($src);
+
+                    $patterns = [
+                        '/storage/tmp/',
+                        '../storage/tmp/',
+                        '../../storage/tmp/',
+                        'storage/tmp/',
+                        '/public/storage/tmp/'
+                    ];
+
+                    $isTmpImage = false;
+                    $relativePath = '';
+
+                    foreach ($patterns as $pattern) {
+                        if (strpos($decodedSrc, $pattern) !== false) {
+                            $isTmpImage = true;
+                            $relativePath = $this->extractRelativePath($decodedSrc, $pattern);
+                            break;
+                        }
+                    }
+
+                    if ($isTmpImage && $relativePath) {
+                        $relativePath = $this->normalizePath($relativePath);
+
+                        if (Str::startsWith($relativePath, 'tmp/')) {
+                            $newPath = str_replace('tmp/', 'agendas/content/', $relativePath);
+
+                            if (Storage::disk('public')->exists($relativePath)) {
+                                Storage::disk('public')->move($relativePath, $newPath);
+
+                                $newUrl = asset('storage/' . $newPath);
+                                $content = str_replace($src, $newUrl, $content);
+                            }
+                        }
+                    }
+                } catch (\Exception $e) {
+                    \Log::error('Error moving tmp image: ' . $e->getMessage(), ['src' => $src]);
+                    continue;
+                }
+            }
+        }
+
+        return $content;
+    }
+
     private function extractRelativePath($src, $pattern)
     {
         // Ekstrak bagian setelah pattern

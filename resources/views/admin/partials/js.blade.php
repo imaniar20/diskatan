@@ -34,6 +34,17 @@
 
     <script src="https://unpkg.com/boxicons@2.1.4/dist/boxicons.js"></script>
 
+    <script>
+        window.encodeBase64Utf8 = function(str) {
+            const bytes = new TextEncoder().encode(str || '');
+            let binary = '';
+            for (let i = 0; i < bytes.length; i++) {
+                binary += String.fromCharCode(bytes[i]);
+            }
+            return btoa(binary);
+        };
+    </script>
+
 @push('after-script')
 
     <script>
@@ -85,6 +96,8 @@
                 suffix: '.min',
 
                 height: 450,
+                relative_urls: false,
+                remove_script_host: false,
                 plugins: 'image link lists table code',
                 toolbar: `
                     undo redo |
@@ -146,8 +159,6 @@
                 }
             });
         });
-    </script>
-
     </script>
 
     @if (session('success'))

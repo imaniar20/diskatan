@@ -69,7 +69,8 @@
 
                             <div class="mb-3">
                                 <label for="newsContent" class="form-label">Konten Berita</label>
-                                <textarea class="form-control tinymce" type="text" id="newsContent" name="newsContent" placeholder="Konten Berita"></textarea>
+                                <textarea class="form-control tinymce" id="newsContent" placeholder="Konten Berita"></textarea>
+                                <input type="hidden" name="newsContent_encoded" id="newsContent_encoded">
                                 <small class="text-danger" id="errContent"></small>
                             </div>
 
@@ -221,9 +222,10 @@
             };
 
             const handlerContent = (e) => {
-                let content = tinymce.get('newsContent').getContent({
-                    format: 'text'
-                }).trim();
+                const editor = tinymce.get('newsContent');
+                let content = editor
+                    ? editor.getContent({ format: 'text' }).trim()
+                    : ($('#newsContent').val() || '').trim();
 
                 if (!content) {
                     $('#errContent').html('Konten Berita Tidak Boleh Kosong');
@@ -252,6 +254,10 @@
                 ) {
                     return false;
                 }
+
+                const editor = tinymce.get('newsContent');
+                const rawHtml = editor ? editor.getContent() : ($('#newsContent').val() || '');
+                $('#newsContent_encoded').val(window.encodeBase64Utf8(rawHtml));
             });
         </script>
     @endpush

@@ -63,7 +63,8 @@
 
                             <div class="mb-3">
                                 <label for="agendaContent" class="form-label">Konten Agenda</label>
-                                <textarea class="form-control tinymce" type="text" id="agendaContent" name="agendaContent" placeholder="Konten Berita"></textarea>
+                                <textarea class="form-control tinymce" id="agendaContent" placeholder="Konten Agenda"></textarea>
+                                <input type="hidden" name="agendaContent_encoded" id="agendaContent_encoded">
                                 <small class="text-danger" id="errContent"></small>
                             </div>
 
@@ -80,6 +81,7 @@
         </form>
     </div>
 
+    @push('after-script')
     <script>
         const handlerProgram = (e) => {
             let program = $('#program').val();
@@ -176,9 +178,10 @@
         };
 
         const handlerContent = (e) => {
-            let content = tinymce.get('agendaContent').getContent({
-                format: 'text'
-            }).trim();
+            const editor = tinymce.get('agendaContent');
+            let content = editor
+                ? editor.getContent({ format: 'text' }).trim()
+                : ($('#agendaContent').val() || '').trim();
 
             if (!content) {
                 $('#errContent').html('Konten Agenda Tidak Boleh Kosong');
@@ -209,6 +212,11 @@
             ) {
                 return false;
             }
+
+            const editor = tinymce.get('agendaContent');
+            const rawHtml = editor ? editor.getContent() : ($('#agendaContent').val() || '');
+            $('#agendaContent_encoded').val(window.encodeBase64Utf8(rawHtml));
         });
     </script>
+    @endpush
 @endsection
